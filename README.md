@@ -88,26 +88,26 @@ tetapi tidak menyimpan backup log lokal.
 
 ## Konfigurasi
 
-Semua konfigurasi berada di bagian atas `firmware-mono/firmware-mono.ino`.
+Konfigurasi hardware ada di bagian `==== config.h ====` dalam
+`firmware-mono/firmware-mono.ino`. Kredensial tidak disimpan di source.
 
 ### WiFi dan Firebase
 
-Nilai yang sekarang ada di source:
+Salin `secrets.h.example` menjadi `firmware-mono/secrets.h`, lalu isi nilai
+aslinya:
 
 ```cpp
 #define WIFI_SSID       "jon"
-#define WIFI_PASSWORD   "kkkkkkkk"
+#define WIFI_PASSWORD   "..."
+#define FIREBASE_API_KEY  "..."
+#define DEVICE_ID         "..."
+#define DEVICE_EMAIL      "..."
+#define DEVICE_PASSWORD   "..."
 ```
 
-Kredensial Firebase masih kosong dan harus diisi sebelum perangkat dapat
-mengirim data atau menerima perintah:
-
-```cpp
-#define FIREBASE_API_KEY ""
-#define DEVICE_ID        ""
-#define DEVICE_EMAIL     ""
-#define DEVICE_PASSWORD  ""
-```
+`firmware-mono/secrets.h` di-gitignored, jadi commit/pull tidak pernah
+membawa atau menimpa kredensial siap-flash. Bila file itu belum ada,
+kompilasi gagal — disengaja supaya tidak ter-flash dengan string kosong.
 
 `WIFI_SSID` harus jaringan **2,4 GHz**; ESP32 tidak mendukung 5 GHz.
 
