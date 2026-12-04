@@ -16,12 +16,7 @@
 #include <esp_arduino_version.h>
 #include <esp_task_wdt.h>
 
-#define WIFI_SSID       "jon"
-#define WIFI_PASSWORD   "kkkkkkkk"
-#define FIREBASE_API_KEY ""
-#define DEVICE_ID       ""
-#define DEVICE_EMAIL    ""
-#define DEVICE_PASSWORD ""
+#include "secrets.h"   // kredensial lokal, tidak pernah di-commit
 
 struct Snapshot;
 static void snapshotPublish(const Snapshot& s);
