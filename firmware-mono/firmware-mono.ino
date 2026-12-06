@@ -38,6 +38,8 @@ static Snapshot snapshotRead();
 #define TOKEN_REFRESH_MS      3300000
 
 #define DHT_PIN         4
+#define DHT_STALE_GRACE_MS  8000UL
+#define ACTUATOR_SETTLE_MS  300UL
 
 #define SOIL_COUNT      3
 #define SOIL_PINS       {34, 33, 39}
@@ -388,6 +390,8 @@ void  emaReset(EmaFilter& f);   // mulai lagi dari sampel berikutnya
 
 void initActuators();
 void setActuators(bool mist, bool blower, float blowerLevel);
+void noteActuatorSwitch();
+void waitForActuatorSettle();
 
 #endif
 
@@ -444,7 +448,25 @@ void lcdScrollSetStatus(const char* status);
 static const int BLOWER_CH = 0;
 #endif
 
+static uint32_t lastActuatorSwitchMs = 0;
+static bool actuatorSwitchSeen = false;
+
+void noteActuatorSwitch() {
+    lastActuatorSwitchMs = millis();
+    actuatorSwitchSeen = true;
+}
+
+void waitForActuatorSettle() {
+    if (!actuatorSwitchSeen) return;
+    uint32_t elapsed = millis() - lastActuatorSwitchMs;
+    if (elapsed < ACTUATOR_SETTLE_MS) delay(ACTUATOR_SETTLE_MS - elapsed);
+}
+
 void setActuators(bool mist, bool blower, float blowerLevel) {
+    static bool previousMist = false, previousBlower = false;
+    if (mist != previousMist || blower != previousBlower) noteActuatorSwitch();
+    previousMist = mist;
+    previousBlower = blower;
     digitalWrite(MOSFET_MIST, (mist ^ MOSFET_INVERTED) ? HIGH : LOW);
     if (blower && blowerLevel > 0.0f && blowerLevel < BLOWER_MIN_DUTY) {
         blowerLevel = BLOWER_MIN_DUTY;
@@ -1222,7 +1244,9 @@ static uint32_t lastCycleEpoch = 0;
 static char lastPrintedHold[sizeof(holdReason)] = "";
 
 static void setPump(uint8_t pin, bool on) {
-    digitalWrite(pin, (on ^ MOSFET_INVERTED) ? HIGH : LOW);
+    int level = (on ^ MOSFET_INVERTED) ? HIGH : LOW;
+    if (digitalRead(pin) != level) noteActuatorSwitch();
+    digitalWrite(pin, level);
 }
 static void allPumpsOff() {
     setPump(PUMP_FILL, false); setPump(PUMP_DOSE_A, false);
@@ -1950,6 +1974,10 @@ void sdFlushBacklog() {
 
 static DHT dht(DHT_PIN, DHT22);
 static bool dhtReadOk = false;
+static float lastDhtTemperature = NAN;
+static float lastDhtHumidity = NAN;
+static uint32_t lastDhtReadMs = 0;
+static bool hasLastDhtReading = false;
 static SemaphoreHandle_t i2cMux = nullptr;
 
 void i2cBusInit() {
@@ -1995,11 +2023,26 @@ static bool soilPercent(uint8_t ch, float raw, float* out) {
 
 SensorData readSensors() {
     SensorData data;
+    waitForActuatorSettle();
     data.temperature = dht.readTemperature();
     data.humidity = dht.readHumidity();
     dhtReadOk = isfinite(data.temperature) && isfinite(data.humidity) &&
-                data.temperature > -20.0f && data.temperature < 60.0f &&
+                data.temperature >= -20.0f && data.temperature <= 60.0f &&
                 data.humidity >= 0.0f && data.humidity <= 100.0f;
+    if (dhtReadOk) {
+        lastDhtTemperature = data.temperature;
+        lastDhtHumidity = data.humidity;
+        lastDhtReadMs = millis();
+        hasLastDhtReading = true;
+    }
+    if (!dhtReadOk && hasLastDhtReading &&
+        millis() - lastDhtReadMs <= DHT_STALE_GRACE_MS) {
+        data.temperature = lastDhtTemperature;
+        data.humidity = lastDhtHumidity;
+        dhtReadOk = true;
+        Serial.printf("[sensor] DHT22 glitch, memakai nilai terakhir (%.1f C, %.1f%% RH)\n",
+                      data.temperature, data.humidity);
+    }
 
     float   sum = 0.0f;
     uint8_t n = 0;
